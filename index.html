@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Public Video Feed</title>
+    <style>
+        :root {
+            --primary: #0095f6;
+            --danger: #ed4956;
+            --bg: #fafafa;
+            --accent: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
+        }
+
+        body { font-family: -apple-system, sans-serif; background: var(--bg); margin: 0; display: flex; justify-content: center; padding: 10px; padding-bottom: 80px; }
+        
+        .card { background: white; width: 100%; max-width: 450px; border-radius: 20px; border: 1px solid #dbdbdb; box-shadow: 0 4px 25px rgba(0,0,0,0.1); position: relative; overflow: hidden; }
+
+        /* HEADER PUBLIC */
+        .header { padding: 30px 20px 20px; text-align: center; border-bottom: 1px solid #eee; position: relative; }
+        
+        /* TOMBOL ADMIN TERSEMBUNYI (Hanya titik kecil atau transparan jika ingin lebih rahasia) */
+        .admin-trigger { 
+            position: absolute; top: 10px; right: 10px; 
+            background: rgba(0,0,0,0.05); color: #888; border: none; 
+            padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 10px;
+        }
+
+        .video-logo { width: 75px; height: 75px; background: var(--accent); border-radius: 22px; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; }
+        .logo-play { width: 0; height: 0; border-top: 14px solid transparent; border-bottom: 14px solid transparent; border-left: 22px solid white; margin-left: 6px; }
+
+        /* VIDEO FEED PUBLIC */
+        .video-feed { padding: 0 15px; display: flex; flex-direction: column; gap: 25px; }
+        .video-item { background: white; border-radius: 18px; overflow: hidden; border: 1px solid #eee; position: relative; }
+        .video-title { padding: 14px; font-weight: 700; font-size: 16px; color: #262626; }
+        
+        .video-wrapper { position: relative; width: 100%; height: 260px; background: #000; cursor: pointer; }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        
+        /* OVERLAY PLAY */
+        .play-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 60px; height: 60px; background: rgba(0,0,0,0.5); border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; pointer-events: none; transition: 0.3s; }
+        .inner-play { width: 0; height: 0; border-top: 10px solid transparent; border-bottom: 10px solid transparent; border-left: 18px solid white; margin-left: 4px; }
+
+        /* TOMBOL HAPUS (HANYA MUNCUL DI HP ADMIN) */
+        .admin-only-del { padding: 10px; background: #fff5f5; border-top: 1px solid #ffecec; text-align: center; }
+        .btn-del { width: 100%; padding: 8px; background: var(--danger); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }
+
+        /* ADS PLACEHOLDERS */
+        .ads-slot { background: #f9f9f9; border: 1px dashed #ccc; margin: 15px; padding: 15px; text-align: center; font-size: 11px; color: #999; border-radius: 12px; }
+
+        .pagination { display: flex; justify-content: center; gap: 15px; padding: 25px 15px; }
+        .btn-nav { background: white; border: 1px solid #ddd; padding: 10px 25px; border-radius: 25px; cursor: pointer; font-weight: bold; }
+
+        #adminPanel { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; width: 85%; max-width: 380px; z-index: 10000; padding: 25px; border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+        .admin-input { width: 100%; padding: 12px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 10px; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <div class="header">
+        <button class="admin-trigger" onclick="loginAdmin()">⚙️ Admin</button>
+        
+        <div class="video-logo"><div class="logo-play"></div></div>
+        <h3 style="margin: 0;">Public Video Feed</h3>
+        <div style="font-size: 12px; color: #666; margin-top: 5px;">
+            <span style="color:#2ecc71">●</span> <span id="userCount">142</span> Users Online
+        </div>
+    </div>
+
+    <div class="ads-slot">IKLAN BANNER ATAS</div>
+
+    <div id="publicFeed" class="video-feed"></div>
+
+    <div class="ads-slot">IKLAN TENGAH</div>
+
+    <div class="pagination">
+        <button id="prevBtn" class="btn-nav" onclick="changePage(-1)">Back</button>
+        <button id="nextBtn" class="btn-nav" onclick="changePage(1)">Next</button>
+    </div>
+</div>
+
+<div id="adminPanel">
+    <h3 style="margin-top: 0;">Tambah Video Baru</h3>
+    <input type="text" id="vTitle" class="admin-input" placeholder="Judul Video">
+    <input type="text" id="vUrl" class="admin-input" placeholder="Link Link .mp4">
+    <button onclick="saveVideo()" style="width:100%; padding:12px; background:#2ecc71; color:white; border:none; border-radius:10px; font-weight:bold; cursor:pointer;">PUBLIKASIKAN KE PUBLIC</button>
+    <button onclick="closePanel()" style="width:100%; margin-top:10px; background:none; border:none; color:#999; cursor:pointer;">Batal</button>
+</div>
+
+<script>
+    const ADMIN_PASS = "1234";
+    let is_admin = false;
+    let current_page = 0;
+    const page_size = 3;
+
+    // Database Video (Data ini akan tetap ada saat halaman direfresh)
+    let video_db = JSON.parse(localStorage.getItem('public_videos')) || [
+        { title: "Selamat Datang!", url: "https://www.w3schools.com/html/mov_bbb.mp4" }
+    ];
+
+    function renderPublicFeed() {
+        const feed = document.getElementById('publicFeed');
+        feed.innerHTML = '';
+        
+        const start = current_page * page_size;
+        const visible = video_db.slice(start, start + page_size);
+
+        visible.forEach((vid, i) => {
+            const globalIndex = start + i;
+            const item = document.createElement('div');
+            item.className = 'video-item';
+            
+            let html = `
+                <div class="video-title">${vid.title}</div>
+                <div class="video-wrapper" onclick="handleVideoClick(this)">
+                    <video loop muted playsinline autoplay>
+                        <source src="${vid.url}" type="video/mp4">
+                    </video>
+                    <div class="play-overlay"><div class="inner-play"></div></div>
+                </div>
+            `;
+
+            // Jika kamu sudah login, tombol hapus akan muncul
+            if (is_admin) {
+                html += `
+                    <div class="admin-only-del">
+                        <button class="btn-del" onclick="deleteVideo(${globalIndex})">HAPUS VIDEO (ADMIN ONLY)</button>
+                    </div>
+                `;
+            }
+
+            item.innerHTML = html;
+            feed.appendChild(item);
+        });
+
+        document.getElementById('prevBtn').disabled = (current_page === 0);
+        document.getElementById('nextBtn').disabled = (start + page_size >= video_db.length);
+        localStorage.setItem('public_videos', JSON.stringify(video_db));
+    }
+
+    function handleVideoClick(el) {
+        const v = el.querySelector('video');
+        const o = el.querySelector('.play-overlay');
+        if (v.paused) {
+            v.play();
+            v.muted = false;
+            o.style.opacity = '0';
+        } else {
+            v.pause();
+            o.style.opacity = '1';
+        }
+    }
+
+    // --- FUNGSI KHUSUS ADMIN ---
+    function loginAdmin() {
+        if (!is_admin) {
+            if (prompt("Masukkan Password Admin:") === ADMIN_PASS) {
+                is_admin = true;
+                alert("Mode Admin Aktif! Kamu sekarang bisa menambah/menghapus video.");
+                document.getElementById('adminPanel').style.display = 'block';
+                renderPublicFeed();
+            }
+        } else {
+            document.getElementById('adminPanel').style.display = 'block';
+        }
+    }
+
+    function saveVideo() {
+        const t = document.getElementById('vTitle').value;
+        const u = document.getElementById('vUrl').value;
+        if (t && u) {
+            video_db.unshift({ title: t, url: u });
+            document.getElementById('vTitle').value = '';
+            document.getElementById('vUrl').value = '';
+            closePanel();
+            renderPublicFeed();
+        }
+    }
+
+    function deleteVideo(index) {
+        if (confirm("Hapus video ini dari publik?")) {
+            video_db.splice(index, 1);
+            renderPublicFeed();
+        }
+    }
+
+    function closePanel() { document.getElementById('adminPanel').style.display = 'none'; }
+    function changePage(step) { current_page += step; renderPublicFeed(); window.scrollTo(0,0); }
+
+    window.onload = renderPublicFeed;
+</script>
+
+</body>
+</html>
